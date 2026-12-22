@@ -401,7 +401,7 @@ func rod(parent,a,b,r,c):
 
 func align_rod(part,a,b):
 	var d=b-a
-	part.transform=Transform3D(Basis(Quaternion(Vector3.UP,d.normalized())).scaled_local(Vector3(1,d.length(),1)),(a+b)*0.5)
+	part.transform=Transform3D(Basis(Quaternion(Vector3.UP,d.normalized())).scaled(Vector3(1,d.length(),1)),(a+b)*0.5)
 
 func hand_ellipsoid(parent,p,s,material):
 	var part=MeshInstance3D.new()
@@ -425,7 +425,7 @@ func hand_segment(parent,a,b,r,material):
 	parent.add_child(part)
 	var d=b-a
 	part.position=(a+b)*0.5
-	part.basis=Basis(Quaternion(Vector3.UP,d.normalized())).scaled_local(Vector3(r,d.length()*0.5+r,r))
+	part.basis=Basis(Quaternion(Vector3.UP,d.normalized())).scaled(Vector3(r,d.length()*0.5+r,r))
 	return part
 
 func build_hand():
