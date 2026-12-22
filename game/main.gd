@@ -8,6 +8,8 @@ var player
 var cam
 var hud
 var tasks
+var task_panel
+var task_accent
 var hint
 var pause
 var bar
@@ -107,8 +109,9 @@ func panel(x,y,w,h):
 func _ready():
 	hud=CanvasLayer.new()
 	add_child(hud)
-	panel(23,24,312,226)
-	panel(23,24,5,226).color=Color("efae66")
+	task_panel=panel(23,24,312,226)
+	task_accent=panel(23,24,5,226)
+	task_accent.color=Color("efae66")
 	tasks=label(45,28,285,182,19)
 	panel(0,668,1280,52)
 	controls=label(0,668,1280,52,16,true)
@@ -145,6 +148,9 @@ func build(n):
 	add_child(room)
 	level=n
 	selected.visible=n!=0
+	task_panel.size=Vector2(312,226) if n else Vector2(394,290)
+	task_accent.size.y=task_panel.size.y
+	tasks.size=Vector2(285,182) if n else Vector2(361,278)
 	tasks.add_theme_font_size_override("font_size",19 if n else 16)
 	for swatch in swatches: swatch.visible=n!=0
 	controls.text="WASD — ходьба    Shift — бег    E — взять / положить    ЛКМ — чистить    Q — вернуть    Esc — меню\n1 Руки    2 Тряпка    3 Пылесос    4 Швабра    5 Спрей    6 Скребок    7 Губка    8 Ёршик    9 Веник" if n==0 else "WASD — ходьба    Shift — бег    ЛКМ — действие    1–4 — краска    ПКМ — перенос мебели    Z — отмена    F — тени    Esc — меню"
@@ -262,7 +268,7 @@ func build(n):
 		box(bed,Vector3(0,0.58,0.31),Vector3(1.63,0.11,1.56),"537171","lime")
 		for i in [-1,1]: box(bed,Vector3(0.39*i,0.65,-0.74),Vector3(0.68,0.14,0.4),TRIM)
 	else:
-		var sofa=item(Vector3(2.98,0,0.13),Vector3(1,0.91,2.35))
+		var sofa=item(Vector3(2.98,0,0.13),Vector3(1,0.54,2.35))
 		box(sofa,Vector3(0,0.23,0),Vector3(0.98,0.34,2.35),"435a56")
 		box(sofa,Vector3(0.39,0.6,0),Vector3(0.22,0.63,2.35),"536c69","lime")
 		for i in [-1,1]:
@@ -282,7 +288,7 @@ func build(n):
 		cleaning=CleaningLevel.new()
 		room.add_child(cleaning)
 		cleaning.initialize(cam)
-		cleaning.populate_studio(furniture[0].position+Vector3.UP*0.8)
+		cleaning.populate_studio(furniture[0].position+Vector3.UP*0.8,furniture[1].position+Vector3(-0.19,0.55,0))
 
 func item(p,s):
 	var obj=solid(p,s,3)
@@ -760,7 +766,9 @@ func check_cleaning():
 		var correct=cleaning.TYPES[kind][1]
 		for cell in surface.get_meta("cells"):
 			var aim=cell.global_position
-			if kind=="dish":
+			if kind in ["sofa","fabric"]:
+				aim=check_aim(Vector3(1.7,1.5,aim.z),aim,surface)
+			elif kind=="dish":
 				aim=check_aim(basin_eye,aim,surface)
 			elif kind in ["coffee","dust","crumbs"] and surface.position.y>0.8:
 				aim=check_aim(table_eye,aim,surface)
@@ -778,6 +786,10 @@ func check_cleaning():
 		assert(surface.get_meta("complete"))
 	assert(is_instance_valid(test_window))
 	cleaning.set_tool(0)
+	var machine=cleaning.destinations.laundry
+	check_aim(Vector3(-3.1,1.5,1.0),machine.global_position,machine)
+	cleaning.key_interact(machine)
+	assert(cleaning.wash_state==cleaning.Wash.LOAD)
 	var original_items=cleaning.items.duplicate()
 	for obj in original_items:
 		assert(cleaning.take(obj))
@@ -794,7 +806,32 @@ func check_cleaning():
 	assert(cleaning.bag_spawned)
 	assert(cleaning.take(cleaning.items.back()))
 	assert(cleaning.deposit(cleaning.exit_marker))
+	assert(not cleaning.finished())
+	cleaning.key_interact(machine)
+	cleaning.tick(5,false)
+	cleaning.key_interact(machine)
+	assert(cleaning.remaining==15 and not cleaning.bundle)
+	cleaning.tick(16,false)
+	assert(cleaning.tasks.wash.x==1 and not cleaning.finished())
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	check_aim(Vector3(-3.1,1.5,1.0),cleaning.bundle.global_position,cleaning.bundle)
+	check_aim(Vector3(1.7,1.5,1.1),cleaning.rack.global_position,cleaning.rack)
+	cleaning.key_interact(machine)
+	assert(cleaning.carried==cleaning.bundle)
+	assert(not cleaning.deposit(machine))
+	cleaning.cancel_carry()
+	cleaning.key_interact(cleaning.bundle)
+	cleaning.key_interact(cleaning.rack)
+	assert(cleaning.wash_state==cleaning.Wash.HUNG)
 	assert(cleaning.finished())
+	build(0)
+	assert(cleaning.tasks.laundry.x==0 and cleaning.tasks.line.x==0)
+	assert(cleaning.remaining==0 and not cleaning.bundle and cleaning.wash_state==cleaning.Wash.LOAD)
+	update_cleaning(0)
+	await get_tree().process_frame
+	assert(tasks.get_minimum_size().x<=361 and tasks.get_minimum_size().y<=278)
+	print("SOFA_AND_LAUNDRY_OK")
 	print("CLEANING_OK: all cells, spray, carrying, sorting, bag, completion")
 	set_physics_process(true)
 

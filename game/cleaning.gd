@@ -3,6 +3,8 @@ extends Node3D
 
 const TOOLS = ["Руки", "Тряпка", "Пылесос", "Швабра", "Спрей", "Скребок", "Губка", "Ёршик", "Веник"]
 const TYPES = {
+	"wash": ["Стирка",0], "line": ["Сушка",0],
+	"sofa": ["Диван",2], "fabric": ["Обивка",6],
 	"trash": ["Мусор", 0], "laundry": ["Одежда", 0], "tidy": ["Вещи на местах", 0],
 	"bag": ["Вынос мусора", 0],
 	"coffee": ["Кофе", 1], "dust": ["Пыль", 1], "crumbs": ["Крошки", 2], "stain": ["Пятна на полу", 3],
@@ -11,6 +13,7 @@ const TYPES = {
 	"bed": ["Постель", 0],
 }
 const COLORS = {
+	"sofa": Color(0.99,0.83,0.50,1), "fabric": Color(0.39,0.12,0.08,0.91),
 	"coffee": Color(0.26,0.10,0.035,0.95), "dust": Color(0.52,0.49,0.41,0.48), "crumbs": Color(0.68,0.45,0.23,0.92),
 	"debris": Color(0.38,0.32,0.25,0.75), "stain": Color(0.31,0.20,0.13,0.72),
 	"window": Color(0.66,0.63,0.53,0.48), "mirror": Color(0.65,0.60,0.51,0.48),
@@ -65,6 +68,9 @@ func task_text() -> String:
 	var entries: Array[String] = []
 	for kind in tasks:
 		var amount: Vector2i = tasks[kind]
+		if kind=="wash" and wash_state==Wash.RUNNING:
+			entries.append("Стирка %d с" % ceili(remaining))
+			continue
 		entries.append("%s %d/%d" % [TYPES[kind][0],amount.x,amount.y])
 	var lines: Array[String] = []
 	for i in range(0,entries.size(),2):
@@ -109,7 +115,7 @@ func _dirt_mask(kind: String) -> ImageTexture:
 			if kind=="coffee":
 				var radius=q.length()+n*0.055
 				alpha=clampf(1.0-absf(radius-0.77)*9.0,0,1)+0.16*alpha
-			elif kind in ["crumbs","debris"]:
+			elif kind in ["crumbs","debris","sofa"]:
 				alpha*=1.0 if n>0.14 else 0.0
 			elif kind in ["window","mirror"]:
 				alpha*=clampf(0.55+n,0.12,0.8)
@@ -157,7 +163,7 @@ func add_surface(kind: String, center: Vector3, size: Vector2, normal := Vector3
 			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 			mat.albedo_texture = _dirt_mask(kind)
-			if kind in ["crumbs","debris"]:
+			if kind in ["crumbs","debris","sofa"]:
 				quad.size *= 0.58
 			tile.material_override = mat
 			patch.add_child(tile)
@@ -178,7 +184,7 @@ func add_item(kind: String, p: Vector3, variant := 0) -> Node3D:
 	item.set_meta("clean_type","item")
 	item.set_meta("complete",false)
 	if kind=="laundry":
-		var palette = [Color("ad697c"),Color("7796a2"),Color("b5a689")]
+		var palette = fabrics
 		_box(item,Vector3.ZERO,Vector3(0.25,0.045,0.21),palette[variant%3]).rotation.y=0.25
 		_box(item,Vector3(0,0.028,-0.018),Vector3(0.15,0.04,0.2),palette[variant%3]).rotation.y=-0.2
 	elif kind=="tidy":
@@ -278,6 +284,13 @@ func deposit(bin: Node3D) -> bool:
 		dish.collision_layer=2
 		return true
 	if bin.get_meta("clean_kind","")!=kind: return false
+	if kind=="laundry" and drum:
+		var piece=_box(drum,Vector3.ZERO,Vector3(0.19,0.095,0.02),carried.get_child(1).material_override.albedo_color)
+		piece.rotation.z=tasks.laundry.x*TAU/3
+		piece.position=Vector3(0,-0.135,0).rotated(Vector3.BACK,piece.rotation.z)
+	if kind=="line":
+		hang_laundry()
+		bundle=null
 	carried.set_meta("complete",true)
 	carried.hide()
 	carried.queue_free()
@@ -289,6 +302,7 @@ func deposit(bin: Node3D) -> bool:
 	return true
 
 func tick(dt: float, active: bool) -> void:
+	advance_wash(dt)
 	feedback_time=maxf(0,feedback_time-dt)
 	if is_instance_valid(carried):
 		carried.global_position=camera.to_global(Vector3(0.25,-0.24,-0.85))
@@ -302,7 +316,9 @@ func key_interact(obj: Node3D) -> void:
 	if role=="item":
 		if not take(obj): _say("Выбери руки (1), чтобы поднять предмет")
 	elif role=="destination":
-		if obj.get_meta("clean_kind")=="rinse" and not is_instance_valid(carried):
+		if obj==destinations.get("laundry") and drum and not is_instance_valid(carried):
+			use_machine()
+		elif obj.get_meta("clean_kind")=="rinse" and not is_instance_valid(carried):
 			cloth_dirt=0
 			_say("Тряпка промыта")
 		elif deposit(obj): _say("7 — губка. Вымой кружку внутри" if obj==destinations["rinse"] else "Готово!")
@@ -360,12 +376,22 @@ func scrub_at(obj: Node3D, hit: Vector3, dt: float) -> void:
 
 func hint_for(obj: Node3D) -> String:
 	if feedback_time>0: return feedback
+	if is_instance_valid(carried) and carried==bundle:
+		return "E — развесить" if obj==rack else "Отнеси бельё на сушилку рядом с дверью   ·   Q — вернуть"
+	if is_instance_valid(carried) and carried.get_meta("clean_kind")=="laundry":
+		return "E — загрузить" if obj==destinations.laundry else "Отнеси одежду в машинку у стола   ·   Q — вернуть"
 	if is_instance_valid(carried) and carried==mug:
 		return "E — поставить в воду" if obj==destinations["rinse"] else "Отнеси кружку в таз с водой слева от стола   ·   Q — вернуть"
 	if not is_instance_valid(obj) or not obj.has_meta("clean_type"):
 		return "Q — вернуть предмет" if is_instance_valid(carried) else ""
 	var kind: String=obj.get_meta("clean_kind")
 	var role: String=obj.get_meta("clean_type")
+	if not is_instance_valid(carried):
+		if obj==destinations.get("laundry") and drum: return wash_hint()
+		if obj==rack: return "Сушилка для чистого белья" if wash_state!=Wash.HUNG else "Бельё развешено"
+		if obj==bundle: return wash_hint()
+	if kind=="sofa": return "Крошки на диване   ·   3 — пылесос, удерживай ЛКМ"
+	if kind=="fabric": return "Пятно на обивке   ·   5 — спрей, затем 7 — губка"
 	if obj==mug or obj==rings and not mug_in_basin:
 		return "Кружка   ·   1 — руки, E — взять и отнести в таз"
 	if obj==dish: return "7 — губка   ·   Проведи по пятнам внутри кружки с зажатой ЛКМ"
@@ -404,8 +430,104 @@ func _build_tools() -> void:
 			_box(model,Vector3.ZERO,Vector3(0.15,0.055,0.10),Color("e7b658"))
 			_box(model,Vector3(0,-0.035,0),Vector3(0.15,0.018,0.1),Color("50734d"))
 
+enum Wash { LOAD, RUNNING, READY, HUNG }
+const CYCLE_SECONDS := 20.0
+var wash_state := Wash.LOAD
+var remaining := 0.0
+var drum: Node3D
+var light: MeshInstance3D
+var bundle: StaticBody3D
+var rack: StaticBody3D
+var fabrics := [Color("ad697c"),Color("7796a2"),Color("b5a689")]
+
+func add_laundry(machine_pos: Vector3, rack_pos: Vector3) -> void:
+	var machine=_body(machine_pos,Vector3(0.7,0.9,0.68))
+	machine.rotation.y=PI/2
+	machine.collision_layer=1
+	machine.set_meta("clean_type","destination")
+	machine.set_meta("clean_kind","laundry")
+	destinations["laundry"]=machine
+	register("wash")
+	register("line")
+	_box(machine,Vector3.ZERO,Vector3(0.7,0.9,0.68),Color("eee9dc"))
+	_box(machine,Vector3(0,0.33,0.35),Vector3(0.61,0.13,0.025),Color("324749"))
+	light=_box(machine,Vector3(0.19,0.33,0.37),Vector3(0.14,0.045,0.02),Color("adc1bb"))
+	for i in 3:
+		_box(machine,Vector3(-0.23+i*0.06,0.33,0.37),Vector3(0.034,0.044,0.02),Color("ebdbbb"))
+	for i in 2:
+		var disc=MeshInstance3D.new()
+		disc.mesh=CylinderMesh.new()
+		disc.mesh.top_radius=0.28-i*0.04
+		disc.mesh.bottom_radius=disc.mesh.top_radius
+		disc.mesh.height=0.036
+		disc.material_override=_material(Color("354953") if i else Color("98a5aa"))
+		machine.add_child(disc)
+		disc.rotation.x=PI/2
+		disc.position=Vector3(0,-0.072,0.355+i*0.025)
+	drum=Node3D.new()
+	machine.add_child(drum)
+	drum.position=Vector3(0,-0.072,0.406)
+	rack=_body(rack_pos,Vector3(1.16,1.08,0.34))
+	rack.collision_layer=1
+	rack.set_meta("clean_type","destination")
+	rack.set_meta("clean_kind","line")
+	for side in [-1,1]:
+		_box(rack,Vector3(0.55*side,0,0),Vector3(0.035,1.08,0.035),Color("527579"))
+		_box(rack,Vector3(0.55*side,-0.52,0),Vector3(0.055,0.04,0.34),Color("527579"))
+	_box(rack,Vector3(0,0.52,0),Vector3(1.16,0.035,0.035),Color("e5cfac"))
+
+func wash_hint() -> String:
+	match wash_state:
+		Wash.LOAD:
+			return "E — начать стирку" if tasks.laundry.x==tasks.laundry.y else "Собери одежду и загрузи её в машинку"
+		Wash.RUNNING: return "Стирка   ·   осталось %d с" % ceili(remaining)
+		Wash.READY: return "1 — руки   ·   E — забрать чистое бельё"
+	return "Бельё развешено"
+
+func use_machine() -> void:
+	if wash_state==Wash.LOAD and tasks.laundry.x==tasks.laundry.y:
+		wash_state=Wash.RUNNING
+		remaining=CYCLE_SECONDS
+		light.material_override.albedo_color=Color("f7b347")
+		_say("Стирка началась. Пока можно продолжить уборку")
+	elif wash_state==Wash.READY and tool==0:
+		take(bundle)
+	else:
+		_say(wash_hint())
+
+func advance_wash(dt: float) -> void:
+	if wash_state!=Wash.RUNNING: return
+	remaining=maxf(0,remaining-dt)
+	drum.rotation.z+=dt*(3.0 if remaining>5 else 7.0)
+	if remaining>0: return
+	wash_state=Wash.READY
+	notify_done("wash")
+	light.material_override.albedo_color=Color("6ee4ab")
+	bundle=_body(destinations.laundry.position+Vector3.UP*0.53,Vector3(0.34,0.16,0.26))
+	bundle.set_meta("clean_kind","line")
+	bundle.set_meta("clean_type","item")
+	for i in drum.get_child_count():
+		var piece=drum.get_child(i)
+		piece.hide()
+		_box(bundle,Vector3(0,i*0.05-0.05,0),Vector3(0.32,0.05,0.22),piece.material_override.albedo_color)
+	_say("Стирка закончена! Забери бельё с машинки")
+
+func hang_laundry() -> void:
+	for i in drum.get_child_count():
+		var x=(i-1)*0.34
+		var tint=drum.get_child(i).material_override.albedo_color
+		_box(rack,Vector3(x,0.28,0),Vector3(0.3,0.5,0.055),tint)
+		_box(rack,Vector3(x,0.38,-0.035),Vector3(0.30,0.29,0.02),tint.lightened(0.1))
+		for side in [-1,1]:
+			_box(rack,Vector3(x+side*0.11,0.515,0),Vector3(0.026,0.09,0.09),Color("ebbe6c"))
+	wash_state=Wash.HUNG
+
+func add_sofa(seat: Vector3) -> void:
+	add_surface("sofa",seat+Vector3(0,0,-0.49),Vector2(0.46,0.70),Vector3.UP,Vector2i(2,3))
+	add_surface("fabric",seat+Vector3(0,0,0.49),Vector2(0.43,0.48),Vector3.UP,Vector2i(2,2),true)
+
 ## Temporary placement for the existing studio scene. Replace only this list in Alia's apartment.
-func populate_studio(table_top: Vector3) -> void:
+func populate_studio(table_top: Vector3, seat: Vector3) -> void:
 	for i in 5:
 		var p=[Vector3(-1.5,0.11,0.7),Vector3(-0.9,0.11,-1.8),Vector3(0.67,0.11,0.2),Vector3(1.5,0.11,1.6),Vector3(2.4,0.11,-2.2)][i]
 		add_item("trash",p,i)
@@ -421,7 +543,8 @@ func populate_studio(table_top: Vector3) -> void:
 	add_item("tidy",Vector3(-0.6,0.11,2.1))
 	add_item("tidy",Vector3(0.8,0.11,2.4))
 	add_destination("trash",Vector3(3.1,0.22,2.3))
-	add_destination("laundry",Vector3(-3.2,0.22,1.9))
+	add_laundry(Vector3(-3.6,0.45,1.78),Vector3(1.78,0.54,2.7))
+	add_sofa(seat)
 	add_destination("tidy",Vector3(-3.1,0.22,0.7))
 	add_rinse_station(Vector3(-3.25,0.22,-0.15))
 	add_coffee_break(table_top)
