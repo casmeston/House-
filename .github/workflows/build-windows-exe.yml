@@ -1,0 +1,69 @@
+name: Build and publish Windows game
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Godot 4.4.1 and Windows export templates
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.4.1
+          use-dotnet: false
+          include-templates: true
+
+      - name: Import project and parse GDScript
+        shell: pwsh
+        run: godot --headless --path game --editor --quit
+
+      - name: Export embedded Windows EXE
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE "Light.exe"
+          & $env:GODOT --headless --path game --export-release "Windows Desktop" $exe
+          Write-Host "Godot exit code: $LASTEXITCODE"
+          if (!(Test-Path $exe)) {
+            Get-ChildItem -Path $env:GITHUB_WORKSPACE -Filter "Light.exe" -Recurse | Select-Object -ExpandProperty FullName
+            throw "Windows export did not create Light.exe"
+          }
+          Write-Host "Built EXE size: $((Get-Item $exe).Length) bytes"
+
+      - name: Smoke-test Windows executable
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE "Light.exe"
+          $proc = Start-Process -FilePath $exe -ArgumentList @("--headless", "--quit-after", "3") -Wait -PassThru
+          Write-Host "Smoke test exit code: $($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0) { throw "Windows EXE smoke test failed" }
+
+      - name: Upload single EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Light-Windows-EXE
+          path: Light.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish direct EXE release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest Windows build
+          body: |
+            Свет в окнах — Windows build.
+            Godot 4.4.1, Compatibility renderer.
+            Download Light.exe and run it directly. No ZIP or Godot editor required.
+          files: Light.exe
+          overwrite_files: true
+          prerelease: true
+          make_latest: true
