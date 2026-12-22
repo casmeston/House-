@@ -28,13 +28,19 @@ jobs:
 
       - name: Export Windows executable
         shell: pwsh
-        run: godot --headless --path game --export-release "Windows Desktop" Light.exe
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE "Light.exe"
+          godot --headless --path game --export-release "Windows Desktop" $exe
+          if ($LASTEXITCODE -ne 0) { throw "Godot export failed with exit code $LASTEXITCODE" }
+          if (!(Test-Path $exe)) {
+            Get-ChildItem -Path $env:GITHUB_WORKSPACE -Filter "Light.exe" -Recurse | Select-Object -ExpandProperty FullName
+            throw "Light.exe was not created at $exe"
+          }
 
       - name: Smoke-test exported executable
         shell: pwsh
         run: |
-          if (!(Test-Path "Light.exe")) { throw "Light.exe was not created" }
-          & .\Light.exe --headless --quit-after 3
+          & (Join-Path $env:GITHUB_WORKSPACE "Light.exe") --headless --quit-after 3
           if ($LASTEXITCODE -ne 0) { throw "Windows executable smoke test failed with exit code $LASTEXITCODE" }
 
       - name: Upload executable artifact
