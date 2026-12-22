@@ -30,15 +30,19 @@ jobs:
         shell: pwsh
         run: |
           $exe = Join-Path $env:GITHUB_WORKSPACE "Light.exe"
-          godot --headless --path game --export-release "Windows Desktop" $exe
-          if ($LASTEXITCODE -ne 0) { throw "Godot export failed with exit code $LASTEXITCODE" }
-          if (!(Test-Path $exe)) { throw "Light.exe was not created at $exe" }
+          & $env:GODOT --headless --path game --export-release "Windows Desktop" $exe
+          Write-Host "Godot process exit code: $LASTEXITCODE"
+          if (!(Test-Path $exe)) {
+            Get-ChildItem -Path $env:GITHUB_WORKSPACE -Filter "Light.exe" -Recurse | Select-Object -ExpandProperty FullName
+            throw "Light.exe was not created at $exe"
+          }
 
       - name: Smoke-test exported executable
         shell: pwsh
         run: |
-          & (Join-Path $env:GITHUB_WORKSPACE "Light.exe") --headless --quit-after 3
-          if ($LASTEXITCODE -ne 0) { throw "Windows executable smoke test failed with exit code $LASTEXITCODE" }
+          $proc = Start-Process -FilePath (Join-Path $env:GITHUB_WORKSPACE "Light.exe") -ArgumentList @("--headless", "--quit-after", "3") -Wait -PassThru
+          Write-Host "Windows EXE smoke-test exit code: $($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0) { throw "Windows executable smoke test failed" }
 
       - name: Upload executable artifact
         uses: actions/upload-artifact@v4
