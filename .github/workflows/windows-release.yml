@@ -29,7 +29,8 @@ jobs:
       - name: Export Windows executable
         shell: pwsh
         run: |
-          godot --headless --path game --export-release "Windows Desktop" 2>&1 | Tee-Object -FilePath "godot-export.log"
+          $godot = "C:\Users\runneradmin\godot\Godot_v4.4.1-stable_win64.exe"
+          & $godot --headless --path game --export-release "Windows Desktop" 2>&1 | Tee-Object -FilePath "godot-export.log"
           $exe = Join-Path $env:GITHUB_WORKSPACE "Light.exe"
           $projectExe = Join-Path $env:GITHUB_WORKSPACE "game\Light.exe"
           if (!(Test-Path $exe) -and (Test-Path $projectExe)) { Move-Item $projectExe $exe -Force }
