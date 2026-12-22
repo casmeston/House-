@@ -1,9 +1,15 @@
 extends Node3D
 var room
+const CleaningLevel = preload("res://cleaning.gd")
+var cleaning
+var controls
+var swatches: Array[ColorRect] = []
 var player
 var cam
 var hud
 var tasks
+var task_panel
+var task_accent
 var hint
 var pause
 var bar
@@ -103,11 +109,13 @@ func panel(x,y,w,h):
 func _ready():
 	hud=CanvasLayer.new()
 	add_child(hud)
-	panel(23,24,312,226)
-	panel(23,24,5,226).color=Color("efae66")
+	task_panel=panel(23,24,312,226)
+	task_accent=panel(23,24,5,226)
+	task_accent.color=Color("efae66")
 	tasks=label(45,28,285,182,19)
 	panel(0,668,1280,52)
-	label(0,668,1280,52,18,true).text="WASD   Ходьба    Shift   Бег       ЛКМ   Действие       1–4   Краска       ПКМ   Перенос мебели       Z   Отменить перенос    F   Тени       Esc   Меню"
+	controls=label(0,668,1280,52,16,true)
+	controls.text="WASD   Ходьба    Shift   Бег       ЛКМ   Действие       1–4   Краска       ПКМ   Перенос мебели       Z   Отменить перенос    F   Тени       Esc   Меню"
 	hint=label(0,555,1280,65,23,true)
 	dot=label(625,342,30,36,26,true)
 	dot.text="•"
@@ -118,10 +126,11 @@ func _ready():
 	for i in 4:
 		var swatch=panel(45+i*54,213,41,18)
 		swatch.color=Color(paint[i])
+		swatches.append(swatch)
 	pause=panel(0,0,1280,720)
 	var msg=label(0,0,1280,720,26,true)
 	msg.reparent(pause)
-	msg.text="С В Е Т   В   О К Н А Х\n\nПауза  /  Заказы\n\nEnter    Продолжить\nF1    Студия у парка\nF2    Мансарда\n\nВыбор заказа начнёт его заново.\n\nQ    Выйти"
+	msg.text="С В Е Т   В   О К Н А Х\n\nПауза  /  Заказы\n\nEnter    Продолжить\nF1    Уборка (тестовая студия)\nF2    Мансарда\n\nВыбор заказа начнёт его заново.\n\nQ    Выйти"
 	sound=AudioStreamPlayer.new()
 	add_child(sound)
 	build(0)
@@ -133,10 +142,18 @@ func menu(on):
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
 
 func build(n):
+	cleaning=null
 	if room: room.free()
 	room=Node3D.new()
 	add_child(room)
 	level=n
+	selected.visible=n!=0
+	task_panel.size=Vector2(312,226) if n else Vector2(394,290)
+	task_accent.size.y=task_panel.size.y
+	tasks.size=Vector2(285,182) if n else Vector2(361,278)
+	tasks.add_theme_font_size_override("font_size",19 if n else 16)
+	for swatch in swatches: swatch.visible=n!=0
+	controls.text="WASD — ходьба    Shift — бег    E — взять / положить    ЛКМ — чистить    Q — вернуть    Esc — меню\n1 Руки    2 Тряпка    3 Пылесос    4 Швабра    5 Спрей    6 Скребок    7 Губка    8 Ёршик    9 Веник" if n==0 else "WASD — ходьба    Shift — бег    ЛКМ — действие    1–4 — краска    ПКМ — перенос мебели    Z — отмена    F — тени    Esc — меню"
 	count=[0,0,0]
 	furniture=[]
 	held=null
@@ -188,9 +205,9 @@ func build(n):
 	wall(Vector3(a+0.1,1.5,0),Vector3(0.2,3,6),plaster,"lime")
 	for i in 6:
 		var s=Vector3(0.2,3,1)
-		var tile=solid(Vector3(-a-0.1,1.5,i-2.5),s,2)
+		var tile=solid(Vector3(-a-0.1,1.5,i-2.5),s,2 if n else -1)
 		box(tile,Vector3.ZERO,s,"a59881" if i%2 else "b1a68d","lime")
-		box(tile,Vector3(0.102,1.48,0),Vector3(0.01,0.04,1),"e8af63")
+		if n: box(tile,Vector3(0.102,1.48,0),Vector3(0.01,0.04,1),"e8af63")
 	for side in [-1,1]:
 		wall(Vector3(side*(a+1.85)/2,1.5,-3.1),Vector3(a-1.85,3,0.2),plaster,"lime")
 		box(room,Vector3(side*(a-0.025),0.065,0),Vector3(0.05,0.13,6),TRIM)
@@ -227,6 +244,7 @@ func build(n):
 		box(room,Vector3(a-0.06,1.7,-0.45+i*0.84),Vector3(0.08,1.08,0.7),IRON)
 		box(room,Vector3(a-0.11,1.7,-0.45+i*0.84),Vector3(0.025,0.98,0.6),TRIM)
 		box(room,Vector3(a-0.13,1.7,-0.45+i*0.84),Vector3(0.02,0.76,0.45),paint[(i+n)%4])
+		if !n: continue
 		var pos=Vector3(-1.4+i*1.3,0.01,[-0.8,0.86,-1.7][i])
 		var dirt=solid(pos,Vector3(0.88,0.018,0.88),1)
 		var stain=MeshInstance3D.new()
@@ -234,7 +252,7 @@ func build(n):
 		stain.mesh.size=Vector2(1.18,1.18)
 		stain.material_override=mat("ffffff","stain")
 		dirt.add_child(stain)
-	for i in 5:
+	for i in (5 if n else 0):
 		var p=[Vector2(-1.8,0.8),Vector2(-0.9,-1.8),Vector2(0.67,0.2),Vector2(1.5,1.6),Vector2(2.4,-2.2)][i]
 		if n: p=[Vector2(-1,1.4),Vector2(-1.85,-1.7),Vector2(-0.74,0.12),Vector2(1.5,1.6),Vector2(2.4,-2.2)][i]
 		var trash=solid(Vector3(p.x,0.18,p.y),Vector3(0.52,0.36,0.42),0)
@@ -250,7 +268,7 @@ func build(n):
 		box(bed,Vector3(0,0.58,0.31),Vector3(1.63,0.11,1.56),"537171","lime")
 		for i in [-1,1]: box(bed,Vector3(0.39*i,0.65,-0.74),Vector3(0.68,0.14,0.4),TRIM)
 	else:
-		var sofa=item(Vector3(2.98,0,0.13),Vector3(1,0.91,2.35))
+		var sofa=item(Vector3(2.98,0,0.13),Vector3(1,0.54,2.35))
 		box(sofa,Vector3(0,0.23,0),Vector3(0.98,0.34,2.35),"435a56")
 		box(sofa,Vector3(0.39,0.6,0),Vector3(0.22,0.63,2.35),"536c69","lime")
 		for i in [-1,1]:
@@ -265,6 +283,12 @@ func build(n):
 			for j in 6:
 				var h=0.29+0.05*sin(j*4+i)
 				box(shelf,Vector3(-0.4+j*0.09+0.3*(i%2),0.07+i*0.45+h/2,0),Vector3(0.082,h,0.28),paint[(i+j)%4])
+
+	if n==0:
+		cleaning=CleaningLevel.new()
+		room.add_child(cleaning)
+		cleaning.initialize(cam)
+		cleaning.populate_studio(furniture[0].position+Vector3.UP*0.8,furniture[1].position+Vector3(-0.19,0.55,0))
 
 func item(p,s):
 	var obj=solid(p,s,3)
@@ -292,7 +316,8 @@ func _input(e):
 	if e is InputEventKey and e.pressed and !e.echo:
 		var key=e.physical_keycode
 		if key==KEY_ESCAPE:
-			if held: drop(false)
+			if cleaning and is_instance_valid(cleaning.carried): cleaning.cancel_carry()
+			elif held: drop(false)
 			else: menu(!pause.visible)
 			return
 		if pause.visible:
@@ -301,6 +326,12 @@ func _input(e):
 				build(int(key==KEY_F2))
 				menu(false)
 			if key==KEY_ENTER: menu(false)
+			return
+		if cleaning:
+			if key>=KEY_1 and key<=KEY_9: cleaning.set_tool(key-KEY_1)
+			if key==KEY_E: cleaning.key_interact(target)
+			if key==KEY_Q: cleaning.cancel_carry()
+			if key==KEY_ENTER and finished: build(1)
 			return
 		if key>=KEY_1 and key<=KEY_4: shade=key-KEY_1
 		if key==KEY_F:
@@ -318,6 +349,9 @@ func _input(e):
 		player.rotate_y(-e.relative.x*0.0025)
 		cam.rotation.x=clamp(cam.rotation.x-e.relative.y*0.0025,-1.45,1.4)
 	if e is InputEventMouseButton and e.pressed:
+		if cleaning:
+			if e.button_index in [4,5]: cleaning.set_tool(cleaning.tool+(1 if e.button_index==4 else -1))
+			return
 		if e.button_index in [4,5]:
 			var step=1 if e.button_index==4 else -1
 			if held:
@@ -631,6 +665,9 @@ func _physics_process(dt):
 	var pace=player.get_real_velocity().length()
 	stride+=dt*pace*3.5
 	cam.position.y=lerpf(cam.position.y,1.50+sin(stride)*0.005*minf(4,pace),minf(1,dt*14))
+	if cleaning:
+		update_cleaning(dt)
+		return
 	tasks.text=("01   /   Студия у парка" if !level else "02   /   Мансарда")+"\nКоробки   %d/5     Пятна   %d/3\nЛевая стена   %d/6\nПереставить мебель   %d/1\nКраска   ·   %s"%[5-count[0],3-count[1],6-count[2],int(moved),shades[shade]]
 	bar.size.x=0
 	dot.modulate=Color.WHITE
@@ -661,8 +698,146 @@ func _physics_process(dt):
 		finished=true
 		hint.text="Заказ готов!    Enter   Следующий заказ" if !level else "Мансарда готова!    Enter   Меню заказов"
 
+func update_cleaning(dt):
+	bar.size.x=0
+	dot.modulate=Color.WHITE
+	var origin=cam.global_position
+	var ray=PhysicsRayQueryParameters3D.create(origin,origin-cam.global_basis.z*3.35,3,[player.get_rid()])
+	var hit=room.get_world_3d().direct_space_state.intersect_ray(ray)
+	target=hit.get("collider")
+	var working=Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and is_instance_valid(target) and target.has_meta("clean_type")
+	cleaning.tick(dt,working)
+	if is_instance_valid(target) and target.has_meta("clean_type"):
+		dot.modulate=Color("ffcc78")
+		if working: cleaning.scrub_at(target,hit["position"],dt)
+		if target.get_meta("clean_type")=="surface":
+			bar.size.x=200*cleaning.progress_of(target)
+	hint.text=cleaning.hint_for(target)
+	tasks.text="01   /   Уборка\n"+cleaning.task_text()+"\n%d — %s%s"%[cleaning.tool+1,cleaning.TOOLS[cleaning.tool],("   ·   Тряпка %d%%"%int(cleaning.cloth_dirt*100)) if cleaning.tool==1 else ""]
+	finished=cleaning.finished()
+	if finished: hint.text="Квартира чистая!    Enter — следующий заказ"
+
+func check_aim(eye: Vector3, point: Vector3, expected: Node3D):
+	var ray=PhysicsRayQueryParameters3D.create(eye,eye+eye.direction_to(point)*3.35,3,[player.get_rid()])
+	var hit=room.get_world_3d().direct_space_state.intersect_ray(ray)
+	assert(hit.get("collider")==expected,"Blocked cleaning target at "+str(point))
+	return hit.position
+
+func check_cleaning():
+	build(0)
+	assert(is_instance_valid(cam) and cam.current)
+	await get_tree().create_timer(0.5).timeout
+	assert(player.is_on_floor())
+	set_physics_process(false)
+	var cup=cleaning.mug
+	var basin=cleaning.destinations["rinse"]
+	var cup_start=cup.global_transform
+	var table_eye=Vector3(-1.95,1.5,1.0)
+	var basin_eye=Vector3(-2.5,1.5,-0.15)
+	check_aim(table_eye,cup.global_position,cup)
+	check_aim(basin_eye,basin.global_position,basin)
+	cleaning.set_tool(4)
+	cleaning.scrub_at(cleaning.rings,cleaning.rings.global_position,1)
+	assert(cleaning.rings.get_meta("cells")[1].get_meta("wet")==0.0)
+	cleaning.set_tool(0)
+	assert(cleaning.take(cup))
+	cleaning.tick(0.1,false)
+	assert(not cleaning.deposit(cleaning.destinations["trash"]))
+	cleaning.cancel_carry()
+	assert(cup.global_transform.is_equal_approx(cup_start))
+	cleaning.key_interact(cup)
+	cleaning.key_interact(basin)
+	assert(cleaning.mug_in_basin and not cleaning.carried)
+	assert(cleaning.tasks["dish"].x==0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	print("MUG_TRANSFER_OK")
+	var test_window=null
+	for surface in cleaning.surfaces:
+		var kind=surface.get_meta("clean_kind")
+		var normal=surface.global_basis.z
+		var surface_ray=PhysicsRayQueryParameters3D.create(surface.global_position+normal*0.12,surface.global_position-normal*0.025,3)
+		var surface_hit=room.get_world_3d().direct_space_state.intersect_ray(surface_ray)
+		assert(surface_hit.get("collider")==surface, "Surface must be reachable by a real ray: "+kind)
+		if kind=="window": test_window=surface
+		cleaning.set_tool(0)
+		cleaning.scrub_at(surface,surface.global_position,1)
+		assert(cleaning.progress_of(surface)==0.0)
+		var correct=cleaning.TYPES[kind][1]
+		for cell in surface.get_meta("cells"):
+			var aim=cell.global_position
+			if kind in ["sofa","fabric"]:
+				aim=check_aim(Vector3(1.7,1.5,aim.z),aim,surface)
+			elif kind=="dish":
+				aim=check_aim(basin_eye,aim,surface)
+			elif kind in ["coffee","dust","crumbs"] and surface.position.y>0.8:
+				aim=check_aim(table_eye,aim,surface)
+			if kind in ["window","mirror"] or surface.get_meta("greasy"):
+				cleaning.set_tool(correct)
+				var before=cell.get_meta("amount")
+				cleaning.scrub_at(surface,aim,1)
+				assert(cell.get_meta("amount")==before)
+				cleaning.set_tool(4)
+				cleaning.scrub_at(surface,aim,1)
+			cleaning.set_tool(correct)
+			cleaning.scrub_at(surface,aim,1)
+			if cell==surface.get_meta("cells")[0]: assert(not surface.get_meta("complete"), "One tile cannot complete entire patch")
+			if cleaning.cloth_dirt>=1: cleaning.key_interact(cleaning.destinations["rinse"])
+		assert(surface.get_meta("complete"))
+	assert(is_instance_valid(test_window))
+	cleaning.set_tool(0)
+	var machine=cleaning.destinations.laundry
+	check_aim(Vector3(-3.1,1.5,1.0),machine.global_position,machine)
+	cleaning.key_interact(machine)
+	assert(cleaning.wash_state==cleaning.Wash.LOAD)
+	var original_items=cleaning.items.duplicate()
+	for obj in original_items:
+		assert(cleaning.take(obj))
+		var initial=cleaning.original_transform
+		cleaning.tick(0.01,false)
+		cleaning.cancel_carry()
+		assert(obj.global_transform.is_equal_approx(initial))
+		assert(cleaning.take(obj))
+		var kind=obj.get_meta("clean_kind")
+		var wrong=cleaning.destinations["laundry" if kind=="trash" else "trash"]
+		assert(not cleaning.deposit(wrong))
+		assert(cleaning.deposit(cleaning.destinations[kind]))
+	assert(not cleaning.finished())
+	assert(cleaning.bag_spawned)
+	assert(cleaning.take(cleaning.items.back()))
+	assert(cleaning.deposit(cleaning.exit_marker))
+	assert(not cleaning.finished())
+	cleaning.key_interact(machine)
+	cleaning.tick(5,false)
+	cleaning.key_interact(machine)
+	assert(cleaning.remaining==15 and not cleaning.bundle)
+	cleaning.tick(16,false)
+	assert(cleaning.tasks.wash.x==1 and not cleaning.finished())
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	check_aim(Vector3(-3.1,1.5,1.0),cleaning.bundle.global_position,cleaning.bundle)
+	check_aim(Vector3(1.7,1.5,1.1),cleaning.rack.global_position,cleaning.rack)
+	cleaning.key_interact(machine)
+	assert(cleaning.carried==cleaning.bundle)
+	assert(not cleaning.deposit(machine))
+	cleaning.cancel_carry()
+	cleaning.key_interact(cleaning.bundle)
+	cleaning.key_interact(cleaning.rack)
+	assert(cleaning.wash_state==cleaning.Wash.HUNG)
+	assert(cleaning.finished())
+	build(0)
+	assert(cleaning.tasks.laundry.x==0 and cleaning.tasks.line.x==0)
+	assert(cleaning.remaining==0 and not cleaning.bundle and cleaning.wash_state==cleaning.Wash.LOAD)
+	update_cleaning(0)
+	await get_tree().process_frame
+	assert(tasks.get_minimum_size().x<=361 and tasks.get_minimum_size().y<=278)
+	print("SOFA_AND_LAUNDRY_OK")
+	print("CLEANING_OK: all cells, spray, carrying, sorting, bag, completion")
+	set_physics_process(true)
+
 func check():
-	for n in 2:
+	await check_cleaning()
+	for n in [1]:
 		build(n)
 		assert(is_instance_valid(cam) and cam.current, "Gameplay camera must be active")
 		print("GAME_CAMERA_OK level=", n)
@@ -683,12 +858,7 @@ func check():
 					shade=1
 					stroke(obj,job,0.8)
 					assert(obj.get_child_count()==5)
-				if !n and ((job==2 and count[2]==4) or (job==1 and count[1]==3)):
-					player.position=obj.position+(Vector3(2.4,-1.48,0) if job==2 else Vector3(0,0,1.5))
-					cam.look_at(obj.position)
-					stroke(obj,job,0.0)
-					await get_tree().create_timer(0.15).timeout
-					stroke(obj,job,2)
+				stroke(obj,job,2)
 				if job==2:
 					shade=2
 					stroke(obj,4,2)
@@ -718,3 +888,4 @@ func check():
 	sound.stream=null
 	await get_tree().create_timer(0.35).timeout
 	get_tree().quit()
+
