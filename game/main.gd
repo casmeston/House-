@@ -160,6 +160,7 @@ func build(n):
 	cam.position.y=1.50
 	cam.rotation.x=-0.2
 	cam.fov=71
+	cam.current=true
 	history.clear()
 	blocked_until=0
 	setup_tools()
