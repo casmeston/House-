@@ -664,6 +664,8 @@ func _physics_process(dt):
 func check():
 	for n in 2:
 		build(n)
+		assert(is_instance_valid(cam) and cam.current, "Gameplay camera must be active")
+		print("GAME_CAMERA_OK level=", n)
 		await get_tree().create_timer(0.6).timeout
 		assert(count==[5,3,6])
 		assert(player.is_on_floor())
