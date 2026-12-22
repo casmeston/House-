@@ -5,13 +5,13 @@ const TOOLS = ["Руки", "Тряпка", "Пылесос", "Швабра", "С
 const TYPES = {
 	"trash": ["Мусор", 0], "laundry": ["Одежда", 0], "tidy": ["Вещи на местах", 0],
 	"bag": ["Вынос мусора", 0],
-	"dust": ["Пыль", 1], "crumbs": ["Крошки", 2], "stain": ["Пятна на полу", 3],
+	"coffee": ["Кофе", 1], "dust": ["Пыль", 1], "crumbs": ["Крошки", 2], "stain": ["Пятна на полу", 3],
 	"window": ["Стёкла", 5], "mirror": ["Зеркала", 5], "dish": ["Посуда", 6],
 	"bath": ["Сантехника", 6], "toilet": ["Туалет", 7], "debris": ["Подметание", 8],
 	"bed": ["Постель", 0],
 }
 const COLORS = {
-	"dust": Color(0.52,0.49,0.41,0.48), "crumbs": Color(0.68,0.45,0.23,0.92),
+	"coffee": Color(0.26,0.10,0.035,0.95), "dust": Color(0.52,0.49,0.41,0.48), "crumbs": Color(0.68,0.45,0.23,0.92),
 	"debris": Color(0.38,0.32,0.25,0.75), "stain": Color(0.31,0.20,0.13,0.72),
 	"window": Color(0.66,0.63,0.53,0.48), "mirror": Color(0.65,0.60,0.51,0.48),
 	"dish": Color(0.46,0.29,0.13,0.75), "bath": Color(0.56,0.42,0.25,0.68),
@@ -34,6 +34,10 @@ var bag_spawned := false
 var bag_position := Vector3.ZERO
 var cloth_dirt := 0.0
 var masks := {}
+var mug: StaticBody3D
+var rings: StaticBody3D
+var dish: StaticBody3D
+var mug_in_basin := false
 
 func initialize(cam: Camera3D) -> void:
 	camera = cam
@@ -102,7 +106,10 @@ func _dirt_mask(kind: String) -> ImageTexture:
 			var q=Vector2(float(x)/23.5-1.0,float(y)/23.5-1.0)
 			var n=noise.get_noise_2d(x,y)
 			var alpha=clampf((1.05-q.length()+n*0.52)*2.1,0,1)
-			if kind in ["crumbs","debris"]:
+			if kind=="coffee":
+				var radius=q.length()+n*0.055
+				alpha=clampf(1.0-absf(radius-0.77)*9.0,0,1)+0.16*alpha
+			elif kind in ["crumbs","debris"]:
 				alpha*=1.0 if n>0.14 else 0.0
 			elif kind in ["window","mirror"]:
 				alpha*=clampf(0.55+n,0.12,0.8)
@@ -215,6 +222,35 @@ func add_exit(p: Vector3, bag_start: Vector3) -> void:
 	bag_position=bag_start
 	register("bag")
 
+func add_coffee_break(top: Vector3) -> void:
+	add_surface("dust",top+Vector3(-0.49,0.012,0),Vector2(0.36,0.54))
+	add_surface("crumbs",top+Vector3(0,0.012,-0.19),Vector2(0.48,0.24),Vector3.UP,Vector2i(3,2))
+	add_surface("dust",top+Vector3(0.49,0.012,0),Vector2(0.36,0.54))
+	rings=add_surface("coffee",top+Vector3(0,0.012,0.13),Vector2(0.41,0.21),Vector3.UP,Vector2i(2,1),true)
+	mug=_body(top+Vector3(-0.1025,0.095,0.13),Vector3(0.21,0.19,0.19))
+	mug.set_meta("clean_kind","dish")
+	mug.set_meta("clean_type","item")
+	var cup=MeshInstance3D.new()
+	cup.mesh=CylinderMesh.new()
+	cup.mesh.top_radius=0.088
+	cup.mesh.bottom_radius=0.071
+	cup.mesh.height=0.19
+	cup.material_override=_material(Color("f4e3bf"))
+	mug.add_child(cup)
+	var handle=MeshInstance3D.new()
+	handle.mesh=TorusMesh.new()
+	handle.mesh.inner_radius=0.035
+	handle.mesh.outer_radius=0.053
+	handle.material_override=cup.material_override
+	mug.add_child(handle)
+	handle.rotation.x=PI/2
+	handle.position.x=0.091
+	var basin=destinations["rinse"]
+	_box(basin,Vector3(0,0.115,0),Vector3(0.38,0.01,0.34),Color("78bdca"))
+	dish=add_surface("dish",mug.position+Vector3.UP*0.096,Vector2(0.126,0.126),Vector3.UP,Vector2i(2,2))
+	dish.reparent(mug)
+	dish.collision_layer=0
+
 func take(item: Node3D) -> bool:
 	if is_instance_valid(carried) or tool!=0 or item.get_meta("complete",false): return false
 	carried=item
@@ -233,6 +269,14 @@ func cancel_carry() -> void:
 func deposit(bin: Node3D) -> bool:
 	if not is_instance_valid(carried): return false
 	var kind: String = carried.get_meta("clean_kind")
+	if carried==mug:
+		if bin!=destinations["rinse"]: return false
+		mug.global_transform=Transform3D(Basis.IDENTITY,bin.global_position+Vector3.UP*0.19)
+		mug.set_meta("clean_type","washing")
+		mug_in_basin=true
+		carried=null
+		dish.collision_layer=2
+		return true
 	if bin.get_meta("clean_kind","")!=kind: return false
 	carried.set_meta("complete",true)
 	carried.hide()
@@ -261,7 +305,7 @@ func key_interact(obj: Node3D) -> void:
 		if obj.get_meta("clean_kind")=="rinse" and not is_instance_valid(carried):
 			cloth_dirt=0
 			_say("Тряпка промыта")
-		elif deposit(obj): _say("Готово!")
+		elif deposit(obj): _say("7 — губка. Вымой кружку внутри" if obj==destinations["rinse"] else "Готово!")
 		elif is_instance_valid(carried): _say("Это не то место для предмета")
 
 func _say(message: String) -> void:
@@ -277,6 +321,8 @@ func progress_of(obj: Node3D) -> float:
 
 func scrub_at(obj: Node3D, hit: Vector3, dt: float) -> void:
 	if not is_instance_valid(obj) or obj.get_meta("clean_type","")!="surface" or obj.get_meta("complete",false) or is_instance_valid(carried): return
+	if obj==rings and not mug_in_basin: return
+	if obj==dish and not mug_in_basin: return
 	var kind: String = obj.get_meta("clean_kind")
 	var chosen: int = TYPES[kind][1]
 	var needs_spray: bool = kind in ["window","mirror"] or obj.get_meta("greasy",false)
@@ -304,8 +350,8 @@ func scrub_at(obj: Node3D, hit: Vector3, dt: float) -> void:
 	var color: Color=COLORS[kind]
 	color.a*=amount
 	cell.material_override.albedo_color=color
-	cell.visible=amount>0.005
-	if progress_of(obj)>=0.99999:
+	cell.visible=amount>0
+	if progress_of(obj)>=1.0:
 		obj.set_meta("complete",true)
 		obj.collision_layer=0
 		obj.hide()
@@ -314,17 +360,23 @@ func scrub_at(obj: Node3D, hit: Vector3, dt: float) -> void:
 
 func hint_for(obj: Node3D) -> String:
 	if feedback_time>0: return feedback
+	if is_instance_valid(carried) and carried==mug:
+		return "E — поставить в воду" if obj==destinations["rinse"] else "Отнеси кружку в таз с водой слева от стола   ·   Q — вернуть"
 	if not is_instance_valid(obj) or not obj.has_meta("clean_type"):
 		return "Q — вернуть предмет" if is_instance_valid(carried) else ""
 	var kind: String=obj.get_meta("clean_kind")
 	var role: String=obj.get_meta("clean_type")
+	if obj==mug or obj==rings and not mug_in_basin:
+		return "Кружка   ·   1 — руки, E — взять и отнести в таз"
+	if obj==dish: return "7 — губка   ·   Проведи по пятнам внутри кружки с зажатой ЛКМ"
+	if obj==rings and cloth_dirt<1: return "Следы кофе   ·   5 — спрей на оба следа, затем 2 — тряпка"
 	if role=="item": return "E — поднять" if tool==0 else "1 — руки"
 	if role=="destination":
 		if kind=="rinse": return "E — промыть тряпку"
 		if is_instance_valid(carried):
 			return "E — положить" if carried.get_meta("clean_kind")==kind else "Не подходит"
 		return ""
-	if tool==1 and cloth_dirt>=1: return "Промой тряпку в ёмкости с водой (E)"
+	if TYPES[kind][1]==1 and cloth_dirt>=1: return "Промой тряпку в ёмкости с водой (E)"
 	var required: int=TYPES[kind][1]
 	if kind in ["window","mirror"] or obj.get_meta("greasy",false):
 		return "ЛКМ — распылить по грязи" if tool==4 else "5 — спрей, затем %d — %s" % [required+1,TOOLS[required]] if tool!=required else "ЛКМ — очистить обработанные участки"
@@ -353,15 +405,13 @@ func _build_tools() -> void:
 			_box(model,Vector3(0,-0.035,0),Vector3(0.15,0.018,0.1),Color("50734d"))
 
 ## Temporary placement for the existing studio scene. Replace only this list in Alia's apartment.
-func populate_studio() -> void:
+func populate_studio(table_top: Vector3) -> void:
 	for i in 5:
 		var p=[Vector3(-1.5,0.11,0.7),Vector3(-0.9,0.11,-1.8),Vector3(0.67,0.11,0.2),Vector3(1.5,0.11,1.6),Vector3(2.4,0.11,-2.2)][i]
 		add_item("trash",p,i)
 	for p in [Vector3(-0.3,0.012,1.15),Vector3(-1.1,0.012,-0.6),Vector3(1.4,0.012,-1.5)]:
 		add_surface("stain",p,Vector2(0.72,0.64))
 	add_surface("stain",Vector3(0.65,0.012,-0.7),Vector2(0.5,0.45),Vector3.UP,Vector2i(2,2),true)
-	add_surface("dust",Vector3(-2.25,0.812,1.97),Vector2(0.42,0.48))
-	add_surface("dust",Vector3(-1.63,0.812,1.97),Vector2(0.34,0.45))
 	add_surface("crumbs",Vector3(1.9,0.014,0.2),Vector2(0.7,0.65))
 	add_surface("debris",Vector3(-2.5,0.014,-0.65),Vector2(0.65,0.6))
 	for x in [-1.4,-0.55,0.55,1.4]:
@@ -374,4 +424,6 @@ func populate_studio() -> void:
 	add_destination("laundry",Vector3(-3.2,0.22,1.9))
 	add_destination("tidy",Vector3(-3.1,0.22,0.7))
 	add_rinse_station(Vector3(-3.25,0.22,-0.15))
+	add_coffee_break(table_top)
 	add_exit(Vector3(0.45,0.15,2.7),Vector3(3.0,0.24,1.85))
+

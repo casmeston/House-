@@ -282,7 +282,7 @@ func build(n):
 		cleaning=CleaningLevel.new()
 		room.add_child(cleaning)
 		cleaning.initialize(cam)
-		cleaning.populate_studio()
+		cleaning.populate_studio(furniture[0].position+Vector3.UP*0.8)
 
 func item(p,s):
 	var obj=solid(p,s,3)
@@ -711,12 +711,41 @@ func update_cleaning(dt):
 	finished=cleaning.finished()
 	if finished: hint.text="Квартира чистая!    Enter — следующий заказ"
 
+func check_aim(eye: Vector3, point: Vector3, expected: Node3D):
+	var ray=PhysicsRayQueryParameters3D.create(eye,eye+eye.direction_to(point)*3.35,3,[player.get_rid()])
+	var hit=room.get_world_3d().direct_space_state.intersect_ray(ray)
+	assert(hit.get("collider")==expected,"Blocked cleaning target at "+str(point))
+	return hit.position
+
 func check_cleaning():
 	build(0)
 	assert(is_instance_valid(cam) and cam.current)
 	await get_tree().create_timer(0.5).timeout
 	assert(player.is_on_floor())
 	set_physics_process(false)
+	var cup=cleaning.mug
+	var basin=cleaning.destinations["rinse"]
+	var cup_start=cup.global_transform
+	var table_eye=Vector3(-1.95,1.5,1.0)
+	var basin_eye=Vector3(-2.5,1.5,-0.15)
+	check_aim(table_eye,cup.global_position,cup)
+	check_aim(basin_eye,basin.global_position,basin)
+	cleaning.set_tool(4)
+	cleaning.scrub_at(cleaning.rings,cleaning.rings.global_position,1)
+	assert(cleaning.rings.get_meta("cells")[1].get_meta("wet")==0.0)
+	cleaning.set_tool(0)
+	assert(cleaning.take(cup))
+	cleaning.tick(0.1,false)
+	assert(not cleaning.deposit(cleaning.destinations["trash"]))
+	cleaning.cancel_carry()
+	assert(cup.global_transform.is_equal_approx(cup_start))
+	cleaning.key_interact(cup)
+	cleaning.key_interact(basin)
+	assert(cleaning.mug_in_basin and not cleaning.carried)
+	assert(cleaning.tasks["dish"].x==0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	print("MUG_TRANSFER_OK")
 	var test_window=null
 	for surface in cleaning.surfaces:
 		var kind=surface.get_meta("clean_kind")
@@ -730,15 +759,20 @@ func check_cleaning():
 		assert(cleaning.progress_of(surface)==0.0)
 		var correct=cleaning.TYPES[kind][1]
 		for cell in surface.get_meta("cells"):
+			var aim=cell.global_position
+			if kind=="dish":
+				aim=check_aim(basin_eye,aim,surface)
+			elif kind in ["coffee","dust","crumbs"] and surface.position.y>0.8:
+				aim=check_aim(table_eye,aim,surface)
 			if kind in ["window","mirror"] or surface.get_meta("greasy"):
 				cleaning.set_tool(correct)
 				var before=cell.get_meta("amount")
-				cleaning.scrub_at(surface,cell.global_position,1)
+				cleaning.scrub_at(surface,aim,1)
 				assert(cell.get_meta("amount")==before)
 				cleaning.set_tool(4)
-				cleaning.scrub_at(surface,cell.global_position,1)
+				cleaning.scrub_at(surface,aim,1)
 			cleaning.set_tool(correct)
-			cleaning.scrub_at(surface,cell.global_position,1)
+			cleaning.scrub_at(surface,aim,1)
 			if cell==surface.get_meta("cells")[0]: assert(not surface.get_meta("complete"), "One tile cannot complete entire patch")
 			if cleaning.cloth_dirt>=1: cleaning.key_interact(cleaning.destinations["rinse"])
 		assert(surface.get_meta("complete"))
@@ -817,3 +851,4 @@ func check():
 	sound.stream=null
 	await get_tree().create_timer(0.35).timeout
 	get_tree().quit()
+
