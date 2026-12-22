@@ -43,12 +43,17 @@ jobs:
           }
           Write-Host "Built EXE size: $((Get-Item $exe).Length) bytes"
 
-      - name: Smoke-test exported executable
+      - name: Run game startup and gameplay regression test
         shell: pwsh
         run: |
-          $proc = Start-Process -FilePath (Join-Path $env:GITHUB_WORKSPACE "Light.exe") -ArgumentList @("--headless", "--quit-after", "3") -Wait -PassThru
-          Write-Host "Windows EXE smoke-test exit code: $($proc.ExitCode)"
-          if ($proc.ExitCode -ne 0) { throw "Windows executable smoke test failed" }
+          $exe = Join-Path $env:GITHUB_WORKSPACE "Light.exe"
+          $proc = Start-Process -FilePath $exe -ArgumentList @("--headless", "--", "--test") -PassThru
+          if (!$proc.WaitForExit(45000)) {
+            $proc.Kill()
+            throw "Gameplay regression test timed out after 45 seconds"
+          }
+          Write-Host "Windows EXE test exit code: $($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0) { throw "Gameplay regression test failed" }
 
       - name: Upload executable artifact
         uses: actions/upload-artifact@v4
