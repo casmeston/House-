@@ -1,0 +1,60 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Godot 4 and export templates
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.4.1
+          use-dotnet: false
+          include-templates: true
+
+      - name: Import project and parse scripts
+        shell: pwsh
+        run: godot --headless --path game --editor --quit
+
+      - name: Export Windows executable
+        shell: pwsh
+        run: godot --headless --path game --export-release "Windows Desktop" Light.exe
+
+      - name: Smoke-test exported executable
+        shell: pwsh
+        run: |
+          if (!(Test-Path "Light.exe")) { throw "Light.exe was not created" }
+          & .\Light.exe --headless --quit-after 3
+          if ($LASTEXITCODE -ne 0) { throw "Windows executable smoke test failed with exit code $LASTEXITCODE" }
+
+      - name: Upload executable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Light-Windows
+          path: Light.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish direct EXE download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest Windows build
+          body: |
+            Automated Windows build of Свет в окнах.
+            Godot 4.4.1, Compatibility renderer.
+            Download Light.exe and run it directly; no ZIP or editor required.
+          files: Light.exe
+          overwrite_files: true
+          prerelease: true
+          make_latest: true
