@@ -30,12 +30,15 @@ jobs:
         shell: pwsh
         run: |
           $exe = Join-Path $env:GITHUB_WORKSPACE "Light.exe"
-          & $env:GODOT --headless --path game --export-release "Windows Desktop" $exe
-          Write-Host "Godot process exit code: $LASTEXITCODE"
+          & $env:GODOT --headless --path game --export-release "Windows Desktop" $exe 2>&1 | Tee-Object -FilePath "godot-export.log"
           if (!(Test-Path $exe)) {
+            Write-Host "Godot export output:"
+            if (Test-Path "godot-export.log") { Get-Content "godot-export.log" }
+            Write-Host "Files named Light.exe:"
             Get-ChildItem -Path $env:GITHUB_WORKSPACE -Filter "Light.exe" -Recurse | Select-Object -ExpandProperty FullName
-            throw "Light.exe was not created at $exe"
+            throw "Windows export did not create Light.exe"
           }
+          Write-Host "Built EXE size: $((Get-Item $exe).Length) bytes"
 
       - name: Smoke-test exported executable
         shell: pwsh
