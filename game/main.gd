@@ -374,6 +374,11 @@ var roller
 var brush
 var pole
 var hand_root
+var wrist_joint
+var finger_pivots: Array[Node3D] = []
+var thumb_pivot: Node3D
+var hand_grip := 0.08
+var hand_clock := 0.0
 var rim=[]
 var history=[]
 
@@ -423,32 +428,70 @@ func hand_segment(parent,a,b,r,material):
 	return part
 
 func build_hand():
-	if ResourceLoader.exists("res://hand.glb"):
-		var hand_scene=load("res://hand.glb") as PackedScene
-		if hand_scene:
-			var model=hand_scene.instantiate()
-			model.name="ReferenceHand_165cm"
-			hand_root.add_child(model)
-			return
-	var skin=mat("d9a58f")
-	var nail=mat("f4eee8")
-	var gold=mat("c7a15d")
-	hand_ellipsoid(hand_root,Vector3(0.0,-0.19,0.12),Vector3(0.115,0.12,0.39),skin)
-	hand_ellipsoid(hand_root,Vector3(0.0,-0.12,-0.16),Vector3(0.095,0.085,0.23),skin)
-	hand_ellipsoid(hand_root,Vector3(0.0,-0.045,-0.31),Vector3(0.115,0.075,0.14),skin)
-	var starts=[Vector3(-0.085,-0.025,-0.37),Vector3(-0.03,-0.005,-0.405),Vector3(0.025,-0.005,-0.405),Vector3(0.078,-0.025,-0.37)]
-	var ends=[Vector3(-0.105,-0.045,-0.55),Vector3(-0.04,-0.025,-0.59),Vector3(0.04,-0.025,-0.585),Vector3(0.105,-0.045,-0.53)]
-	for i in 4:
-		var mid=starts[i].lerp(ends[i],0.55)
-		hand_segment(hand_root,starts[i],mid,0.026,skin)
-		hand_segment(hand_root,mid,ends[i],0.022,skin)
-		hand_ellipsoid(hand_root,ends[i],Vector3(0.023,0.013,0.035),nail)
-		hand_ellipsoid(hand_root,ends[i]+Vector3(0,0.013,-0.012),Vector3(0.004,0.003,0.008),gold)
-	hand_segment(hand_root,Vector3(0.09,-0.04,-0.31),Vector3(0.145,-0.07,-0.40),0.032,skin)
-	hand_segment(hand_root,Vector3(0.145,-0.07,-0.40),Vector3(0.11,-0.06,-0.48),0.025,skin)
-	hand_ellipsoid(hand_root,Vector3(0.11,-0.045,-0.49),Vector3(0.024,0.013,0.034),nail)
-	hand_ellipsoid(hand_root,Vector3(0.11,-0.031,-0.50),Vector3(0.004,0.003,0.009),gold)
+	# Forearm and elbow enter the frame from the lower-right corner.
+	# Proportions are deliberately slim and natural, not toy-like.
+	var skin=mat("e3b29f")
+	var nail=mat("f5f0ec")
+	nail.roughness=0.28
+	nail.metallic=0.04
+	var gold=mat("c9a35f")
+	hand_segment(hand_root,Vector3(0.13,-0.29,0.10),Vector3(0.02,-0.11,-0.34),0.074,skin)
+	hand_ellipsoid(hand_root,Vector3(0.13,-0.29,0.10),Vector3(0.083,0.092,0.085),skin)
+	hand_ellipsoid(hand_root,Vector3(0.02,-0.11,-0.34),Vector3(0.066,0.062,0.075),skin)
 
+	wrist_joint=Node3D.new()
+	wrist_joint.name="Wrist"
+	hand_root.add_child(wrist_joint)
+	wrist_joint.position=Vector3(0.02,-0.11,-0.34)
+	hand_ellipsoid(wrist_joint,Vector3(0.0,-0.005,-0.105),Vector3(0.108,0.061,0.145),skin)
+	hand_ellipsoid(wrist_joint,Vector3(0.0,0.024,-0.12),Vector3(0.082,0.022,0.115),skin)
+
+	finger_pivots.clear()
+	var xs=[-0.076,-0.026,0.027,0.077]
+	var lengths=[0.185,0.222,0.213,0.178]
+	var widths=[0.018,0.021,0.020,0.017]
+	for i in 4:
+		var pivot=Node3D.new()
+		pivot.name="Finger_%d"%i
+		wrist_joint.add_child(pivot)
+		pivot.position=Vector3(xs[i],0.006,-0.218)
+		var length=lengths[i]
+		var width=widths[i]
+		var joint=Vector3(0.0,-0.002,-length*0.52)
+		var tip=Vector3(0.0,-0.006,-length)
+		hand_segment(pivot,Vector3.ZERO,joint,width,skin)
+		hand_ellipsoid(pivot,joint,Vector3(width*0.93,width*0.92,width*1.12),skin)
+		hand_segment(pivot,joint,tip,width*0.83,skin)
+		hand_ellipsoid(pivot,tip+Vector3(0,0.003,-0.008),Vector3(width*0.92,0.007,0.026),nail)
+		hand_ellipsoid(pivot,tip+Vector3(-0.003,0.011,-0.012),Vector3(0.003,0.002,0.004),gold)
+		hand_ellipsoid(pivot,tip+Vector3(0.004,0.011,-0.020),Vector3(0.0025,0.002,0.003),gold)
+		finger_pivots.append(pivot)
+
+	thumb_pivot=Node3D.new()
+	thumb_pivot.name="Thumb"
+	wrist_joint.add_child(thumb_pivot)
+	thumb_pivot.position=Vector3(0.092,-0.012,-0.105)
+	hand_segment(thumb_pivot,Vector3.ZERO,Vector3(0.064,-0.008,-0.075),0.027,skin)
+	hand_ellipsoid(thumb_pivot,Vector3(0.064,-0.008,-0.075),Vector3(0.028,0.026,0.034),skin)
+	hand_segment(thumb_pivot,Vector3(0.064,-0.008,-0.075),Vector3(0.105,-0.012,-0.145),0.023,skin)
+	hand_ellipsoid(thumb_pivot,Vector3(0.105,-0.006,-0.148),Vector3(0.022,0.007,0.027),nail)
+	hand_ellipsoid(thumb_pivot,Vector3(0.105,0.004,-0.156),Vector3(0.003,0.002,0.004),gold)
+
+func animate_hand(dt,working=false):
+	if !is_instance_valid(hand_root):
+		return
+	hand_clock+=dt
+	var target_grip=0.68 if working else 0.08
+	hand_grip=move_toward(hand_grip,target_grip,dt*4.2)
+	var bob=sin(hand_clock*3.0)*0.0035
+	hand_root.show()
+	hand_root.position=HAND_BASE+Vector3(bob,0.002*cos(hand_clock*2.0),-0.004*sin(hand_clock*2.4))
+	hand_root.rotation=Vector3(-0.10+0.018*sin(hand_clock*2.2),0.10+0.012*sin(hand_clock*1.7),0.06+0.025*sin(hand_clock*2.8))
+	for i in finger_pivots.size():
+		var curl=0.10+hand_grip*(0.62 if i<2 else 0.55)
+		finger_pivots[i].rotation=Vector3(-curl,0.0,(i-1.5)*0.018)
+	if is_instance_valid(thumb_pivot):
+		thumb_pivot.rotation=Vector3(-0.10-hand_grip*0.24,-0.48-hand_grip*0.34,-0.20)
 func setup_tools():
 	roller=Node3D.new()
 	room.add_child(roller)
@@ -477,7 +520,6 @@ func hide_tools():
 	roller.hide()
 	brush.hide()
 	pole.hide()
-	if is_instance_valid(hand_root): hand_root.hide()
 	for edge in rim: edge.hide()
 
 func outline(rect):
@@ -519,11 +561,9 @@ func stroke(obj,k,dt):
 	progress=minf(1.0,obj.get_meta("done",0.0)+dt/[0.29,1.05,1.24,1,1.24][k])
 	obj.set_meta("done",progress)
 	bar.size.x=200*progress
-	if is_instance_valid(hand_root):
-		var hand_phase=progress*TAU*(3.0 if k==1 else 2.0)
-		hand_root.show()
-		hand_root.position=HAND_BASE+Vector3(0.004*sin(hand_phase),0.004*cos(hand_phase),-0.012*sin(progress*PI))
-		hand_root.rotation=Vector3(-0.12+0.035*sin(hand_phase),0.12,0.04+0.035*sin(hand_phase))
+	hand_grip=0.72
+	if is_instance_valid(wrist_joint):
+		wrist_joint.rotation=Vector3(-0.10+0.035*sin(progress*TAU*2.0),0.08,0.06*sin(progress*TAU*2.0))
 	var grip=cam.to_global(hand_root.position)
 	if painting:
 		var t=progress*2
@@ -581,6 +621,7 @@ func _physics_process(dt):
 	if pause.visible: return
 	var v=Vector3(int(Input.is_physical_key_pressed(KEY_D))-int(Input.is_physical_key_pressed(KEY_A)),0,int(Input.is_physical_key_pressed(KEY_S))-int(Input.is_physical_key_pressed(KEY_W)))
 	hide_tools()
+	animate_hand(dt,Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
 	selected.position.x=42+54*shade
 	var speed=4.65 if !held and Input.is_physical_key_pressed(KEY_SHIFT) else 3.05
 	var vel=(player.velocity*Vector3(1,0,1)).move_toward(player.basis*v.normalized()*speed,dt*24)
